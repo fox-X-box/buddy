@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { rates, type Rate, historyList, login, logout, profile, remove, restore, save, saveProfile, sendCode, type Chat, type Settings } from './cloud';
+import { useEffect, useState } from 'react';
+import { startGoogle, googleReturn, rates, type Rate, historyList, login, logout, profile, remove, restore, save, saveProfile, sendCode, type Chat, type Settings } from './cloud';
 import { criteria } from './review';
 import { silence } from './playback';
 
@@ -21,11 +21,32 @@ export function Account({settings,change,chat,open,locked}: {
     finally { setBusy(false); }
   }
   async function refresh() { setList(await historyList()); setSummary(await rates()); }
+  async function complete(address:string) {
+    setEmail(address);
+    setSigned(true);
+    const saved = await profile();
+    if (saved) change(saved);
+    await refresh();
+  }
+  async function google(action:Promise<string | undefined>) {
+    await run(async () => {
+      let address;
+      try { address = await action; }
+      catch { setNotice('Не удалось войти через Google. Попробуйте ещё раз или войдите по почте.'); return; }
+      if (address) await complete(address);
+    });
+  }
+  useEffect(() => {
+    const action = googleReturn();
+    if (action) void google(action);
+  }, []);
   return <details open={!signed}>
-    <summary>{signed ? email : 'Вход по почте'}</summary>
+    <summary>{signed ? email : 'Вход в аккаунт'}</summary>
     {signed && <button onClick={() => { silence(); void logout().catch(() => {}); location.reload(); }}>Выйти</button>}
     <fieldset disabled={busy || locked}>
       {!signed ? <div className="controls">
+        <button type="button" onClick={() => void google(startGoogle())}>Войти через Google</button>
+        <span>или</span>
         <input type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)}/>
         <button onClick={() => void run(async () => { await sendCode(email.trim()); setNotice('Откройте новое письмо. Скопируйте адрес ссылки Sign in или Confirm your email, не переходя по ней.'); })}>Получить письмо</button>
         <input type="password" autoComplete="off" placeholder="Ссылка или код из письма" aria-label="Ссылка или код из письма" value={code} onChange={e => setCode(e.target.value)}/>
@@ -33,10 +54,7 @@ export function Account({settings,change,chat,open,locked}: {
           setCode('');
           try { await login(email,code); }
           catch { setNotice('Проверьте адрес почты и скопируйте неиспользованную ссылку из последнего письма.'); return; }
-          setSigned(true);
-          const saved = await profile();
-          if (saved) change(saved);
-          await refresh();
+          await complete(email.trim());
         })}>Войти</button>
       </div> : <>
 

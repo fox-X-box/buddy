@@ -55,3 +55,32 @@ test('verify the email link only with the configured Supabase project', async t 
   assert.equal(calls,2);
   await assert.rejects(cloud.login('other@example.org',link));
 });
+
+test('Google uses a single-use verifier and discards an unsolicited callback', async t => {
+  const values = new Map();
+  let destination;
+  globalThis.window = {};
+  globalThis.location = {hash:'',pathname:'/',origin:'https://buddy.invalid', assign:href => {destination = new URL(href);}};
+  globalThis.history = {replaceState:() => {}};
+  globalThis.sessionStorage = {
+    getItem:k => values.get(k), setItem:(k,v) => values.set(k,v), removeItem:k => values.delete(k)
+  };
+  t.after(() => { for (const k of ['window','location','history','sessionStorage']) delete globalThis[k]; });
+  let calls = 0;
+  t.mock.method(globalThis,'fetch',async (endpoint,options) => {
+    calls++;
+    assert.equal(endpoint,'https://test.invalid/auth/v1/token?grant_type=pkce');
+    const data = JSON.parse(options.body);
+    assert.equal(data.auth_code,'code1');
+    assert.equal(data.code_verifier.length,43);
+    return Response.json({access_token:'test',user:{id:'user',email:'user@example.org'}});
+  });
+  await cloud.startGoogle();
+  assert.equal(destination.searchParams.get('provider'),'google');
+  assert.equal(destination.searchParams.get('redirect_to'),'https://buddy.invalid/');
+  assert.equal(destination.searchParams.get('code_challenge').length,43);
+  location.search = '?code=code1';
+  assert.equal(await cloud.googleReturn(),'user@example.org');
+  await assert.rejects(cloud.googleReturn());
+  assert.equal(calls,1);
+});

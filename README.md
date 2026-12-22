@@ -81,3 +81,9 @@ Xvfb даёт Electron виртуальный экран. Playwright сам вы
 4. В Render укажите `NEXT_PUBLIC_SUPABASE_URL` без завершающего слеша и публичный `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` с префиксом `sb_publishable_`. Оба значения нужны при сборке и запуске. Не используйте service_role. Добавьте `GROQ_API_KEY` только в окружение сервера. Не сохраняйте ключи в Git. После изменения публичных параметров пересоберите сервис.
 5. Проверьте /healthz, откройте HTTPS-адрес, войдите по коду и разрешите микрофон. Сохраните настройки и разговор с разбором. На втором устройстве войдите тем же аккаунтом, откройте запись, прослушайте и продолжите диалог. Проверьте, что другой аккаунт его не видит. Удалите разговор и обновите историю на втором устройстве.
 6. Для локальной проверки логики выполните `node --experimental-strip-types --test desktop/*.test.mjs` на Node.js 22.13+. Тест облачного клиента использует имитацию API и не проверяет действующие политики PostgreSQL.
+
+### Вход через Google
+
+В Google Cloud создайте OAuth-клиент типа Web application. В Authorized JavaScript origins укажите HTTPS-адрес Buddy без завершающего слеша. В Authorized redirect URIs укажите адрес обратного вызова из панели Supabase Auth для Google. Включите Google в Supabase, сохраните там Client ID и Client Secret. Секрет не нужен клиенту или репозиторию.
+
+В Supabase URL Configuration задайте Site URL равным HTTPS-адресу Buddy. В Redirect URLs добавьте этот же адрес с завершающим слешем и `http://127.0.0.1:49189/callback/*` для Electron. В режиме Testing добавьте адреса проверяющих в Test users в Google Cloud. Откройте веб-версию или Electron с BUDDY_HTTPS_ORIGIN, выберите «Войти через Google». Для Electron завершите вход в системном браузере и вернитесь к приложению.

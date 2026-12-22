@@ -1,4 +1,6 @@
-import { app, BrowserWindow, session } from 'electron';
+import { join } from 'node:path';
+import { beginGoogle } from './google';
+import { app, BrowserWindow, session, ipcMain } from 'electron';
 import type { MediaAccessPermissionRequest } from 'electron';
 
 import { BUDDY_ORIGIN, isTrustedAudioPermission, isTrustedNavigation } from './permission-policy';
@@ -52,7 +54,7 @@ function createWindow(): void {
     backgroundColor: '#f6f4ef',
     show: false,
     webPreferences: {
-      // The renderer is a plain web page: no Node.js, no preload bridge.
+      preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -66,6 +68,11 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  ipcMain.handle('buddy:google', (event, origin: string, challenge: string) => {
+    const frame = event.senderFrame;
+    if (!frame || frame !== event.sender.mainFrame || !isTrustedNavigation(frame.url)) throw Error('Invalid origin');
+    return beginGoogle(origin,challenge);
+  });
   applyPermissionPolicy();
   createWindow();
 

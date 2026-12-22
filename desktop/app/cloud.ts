@@ -45,9 +45,57 @@ export async function login(email:string,code:string) {
   }
   const result = await request('/auth/v1/verify','POST',payload);
   if (result.user?.email?.toLowerCase() !== address) throw Error();
-  if (!result.access_token || !result.user?.id) throw Error();
+  useSession(result);
+}
+
+function useSession(result: {access_token:string; user:{id:string;email:string}}) {
+  if (!result.access_token || !result.user?.id || !result.user.email) throw Error();
   owner = result.user.id;
   token = result.access_token;
+  return result.user.email;
+}
+
+declare global {
+  interface Window { buddyGoogle?: (origin:string, challenge:string) => Promise<string> }
+}
+
+const verifierKey = 'buddy.google.pkce';
+function base64url(bytes:Uint8Array) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+
+async function exchange(auth_code:string, code_verifier:string) {
+  const result = await request('/auth/v1/token?grant_type=pkce','POST',{auth_code,code_verifier});
+  return useSession(result);
+}
+
+export async function startGoogle() {
+  if (!url || !cloud) throw Error();
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
+  const challenge = base64url(new Uint8Array(digest));
+  if (window.buddyGoogle) {
+    const code = await window.buddyGoogle(url,challenge);
+    return exchange(code,verifier);
+  }
+  const params = new URLSearchParams({
+    provider:'google', redirect_to:location.origin+'/',
+    code_challenge:challenge, code_challenge_method:'s256'
+  });
+  sessionStorage.setItem(verifierKey,verifier);
+  location.assign(url+'/auth/v1/authorize?'+params);
+}
+
+export function googleReturn() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get('code');
+  const error = params.has('error') || new URLSearchParams(location.hash.slice(1)).has('error');
+  if (!code && !error) return;
+  const verifier = sessionStorage.getItem(verifierKey);
+  history.replaceState(null,'',location.pathname);
+  sessionStorage.removeItem(verifierKey);
+  if (!verifier || !code || error) return Promise.reject(new Error('Google sign-in cancelled'));
+  return exchange(code,verifier);
 }
 export async function logout() {
   const revoke = request('/auth/v1/logout?scope=local','POST');
