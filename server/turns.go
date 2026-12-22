@@ -62,7 +62,7 @@ func newTurnHandler(ai TurnAI) http.Handler {
 			writeTurnError(w, turnError{"invalid_transcript", http.StatusUnprocessableEntity})
 			return
 		}
-		reply, err := ai.Reply(r.Context(), history, transcript)
+		reply, err := ai.Reply(dialogueContext(r), history, transcript)
 		if err != nil {
 			writeTurnError(w, mapAIError(err))
 			return
@@ -184,4 +184,26 @@ func writeTurnError(w http.ResponseWriter, cause error) {
 	json.NewEncoder(w).Encode(struct {
 		Code string `json:"code"`
 	}{err.code})
+}
+
+
+func dialogueContext(r *http.Request) context.Context {
+	prompt := "Converse in English. Do not interrupt to correct mistakes. "
+	switch r.Header.Get("X-Partner") {
+	case "barista":
+		prompt += "You are Sam, a cafe barista. Take the customer's order in character. "
+	case "teacher":
+		prompt += "You are Emma, a teacher. Offer a phrase to practise and invite the learner to try it. "
+	default:
+		prompt += "You are Buddy, a friendly conversation partner. "
+	}
+	switch r.Header.Get("X-Level") {
+	case "simple":
+		prompt += "Use very short sentences and everyday A1 vocabulary."
+	case "advanced":
+		prompt += "Use varied, idiomatic C1 vocabulary on the same topic."
+	default:
+		prompt += "Keep your reply brief."
+	}
+	return context.WithValue(r.Context(), conversationPrompt{}, prompt)
 }

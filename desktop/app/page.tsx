@@ -4,6 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 
 import { download, type Message } from './conversation';
 
+import { Microphone } from './Microphone';
+
+const people = [
+  {id: 'buddy', name: 'Buddy', avatar: '🐻', description: 'Друг для беседы'},
+  {id: 'barista', name: 'Sam', avatar: '☕', description: 'Бариста принимает заказ'},
+  {id: 'teacher', name: 'Emma', avatar: '👩‍🏫', description: 'Преподаватель помогает отработать фразы'},
+];
 const questions = ['What made you smile today?', 'Where would you like to travel?', 'What do you enjoy cooking?'];
 type Status = 'ready' | 'recording' | 'waiting';
 type FailedTurn = { audio: Blob; history: Message[]; retryable: boolean };
@@ -11,6 +18,11 @@ type FailedTurn = { audio: Blob; history: Message[]; retryable: boolean };
 const maxHistoryMessages = 100;
 
 export default function Home() {
+  const [device, setDevice] = useState('');
+  const [streamInput, setStreamInput] = useState<MediaStream | null>(null);
+  const [person, setPerson] = useState(0);
+  const [level, setLevel] = useState('normal');
+  const partner = people[person];
   const [topic, setTopic] = useState(-1);
   const [messages, setMessages] = useState<Message[]>([]);
   const [status, setStatus] = useState<Status>('ready');
@@ -34,7 +46,7 @@ export default function Home() {
     const activeRecorder = recorder.current;
     if (activeRecorder?.state === 'recording') activeRecorder.stop();
     activeRecorder?.stream.getTracks().forEach((track) => track.stop());
-    recorder.current = null;
+    recorder.current = null; setStreamInput(null);
     setStatus('ready');
     setNotice(message);
   };
@@ -48,16 +60,16 @@ export default function Home() {
     }
     const form = new FormData();
     form.append('audio', audio, 'turn.webm');
-    form.append('history', JSON.stringify(history));
+    form.append('history', JSON.stringify(history.map(({role,text}) => ({role,text}))));
     setStatus('waiting');
     try {
-      const response = await fetch('/v1/turns', { method: 'POST', body: form });
+      const response = await fetch('/v1/turns', { method: 'POST', headers: {'X-Level': level, 'X-Partner': partner.id}, body: form });
       if (!response.ok) {
         const retryableStatus = response.status === 408 || response.status === 425 || response.status === 429 || response.status >= 500;
         throw new Error(retryableStatus ? 'temporary turn failure' : 'unusable recording');
       }
       const result = await response.json() as { transcript: string; reply: string };
-      setMessages((current) => [...current, { role: 'user', text: result.transcript }, { role: 'buddy', text: result.reply }]);
+      setMessages((current) => [...current, { role: 'user', text: result.transcript }, { role: 'buddy', text: result.reply, author: partner.name, avatar: partner.avatar }]);
       setFailedTurn(null);
       setStatus('ready');
       setNotice('Реплика обработана.');
@@ -85,7 +97,7 @@ export default function Home() {
     cancelled.current = false;
     pendingStart.current = { token, fromSpace };
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: device ? { deviceId: {exact: device} } : true, video: false });
       if (pendingStart.current?.token !== token || (fromSpace && !spaceHeld.current)) {
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -96,19 +108,20 @@ export default function Home() {
       mediaRecorder.ondataavailable = (event) => { if (event.data.size) chunks.current.push(event.data); };
       mediaRecorder.onerror = () => {
         stream.getTracks().forEach((track) => track.stop());
-        recorder.current = null;
+        recorder.current = null; setStreamInput(null);
         setStatus('ready');
         setNotice('Запись прервалась. Попробуйте ещё раз.');
       };
       mediaRecorder.onstop = () => {
         stream.getTracks().forEach((track) => track.stop());
-        recorder.current = null;
+        recorder.current = null; setStreamInput(null);
         if (cancelled.current) return;
         const audio = new Blob(chunks.current, { type: mediaRecorder.mimeType || 'audio/webm' });
         void sendTurn(audio);
       };
       recorder.current = mediaRecorder;
       mediaRecorder.start();
+      setStreamInput(stream);
       setStatus('recording');
       setNotice('Идёт запись. Отпустите пробел или нажмите «Остановить и отправить».');
     } catch {
@@ -126,7 +139,7 @@ export default function Home() {
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || event.repeat || spaceHeld.current || (event.target as HTMLElement)?.matches('button, input, textarea')) return;
+      if (event.code !== 'Space' || event.repeat || spaceHeld.current || (event.target as HTMLElement)?.matches('button, input, textarea, select')) return;
       event.preventDefault(); spaceHeld.current = true; void startRecording(true);
     };
     const up = (event: KeyboardEvent) => {
@@ -161,12 +174,21 @@ export default function Home() {
       {messages.length > 0 && <button onClick={() => download(messages)}>Скачать .md</button>}
       {historyFull && <button onClick={startNewConversation}>Новый разговор</button>}
     </header>
+    <div className="controls">
+      <select aria-label="Собеседник" disabled={status !== 'ready'} value={person} onChange={e => setPerson(Number(e.target.value))}>
+        {people.map((p,i) => <option key={p.id} value={i}>{p.avatar} {p.name} · {p.description}</option>)}
+      </select>
+      <select aria-label="Сложность" disabled={status !== 'ready'} value={level} onChange={e => setLevel(e.target.value)}>
+        <option value="simple">Простая речь</option><option value="normal">Обычная речь</option><option value="advanced">Сложная речь</option>
+      </select>
+    </div>
+    <Microphone device={device} select={setDevice} stream={streamInput} disabled={status !== 'ready'} />
     <section className="conversation" aria-live="polite">
       {messages.length === 0 ? <div className="empty">
         <p>Чтобы начать, скажите что-нибудь по-английски.</p>
         {topic >= 0 && <p lang="en">{questions[topic]}</p>}
         <button onClick={() => setTopic((topic + 1) % questions.length)}>{topic < 0 ? 'Предложить тему' : 'Другой вопрос'}</button>
-      </div> : messages.map((message, index) => <article className={`message ${message.role}`} key={`${message.role}-${index}`}><div className="label">{message.role === 'user' ? 'Вы' : 'Buddy'}</div><p lang="en">{message.text}</p>
+      </div> : messages.map((message, index) => <article className={`message ${message.role}`} key={`${message.role}-${index}`}><div className="label">{message.role === 'user' ? 'Вы' : <>{message.avatar} {message.author || 'Buddy'}</>}</div><p lang="en">{message.text}</p>
         <button onClick={async () => {
           try {
             await navigator.clipboard.writeText(message.text);

@@ -1,4 +1,4 @@
-export type Message = { role: 'user' | 'buddy'; text: string; author?: string };
+export type Message = { role: 'user' | 'buddy'; text: string; author?: string; avatar?: string };
 
 export function markdown(messages: Message[]) {
   return messages.map(m => `**${m.role === 'user' ? 'Вы' : m.author || 'Buddy'}:** ${m.text}`).join('\n\n');
