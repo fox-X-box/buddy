@@ -34,7 +34,7 @@ export default function Home() {
   const [topic, setTopic] = useState(-1);
   const [messages, setMessages] = useState<Message[]>([]);
   const [status, setStatus] = useState<Status>('ready');
-  const [notice, setNotice] = useState('Перед первой отправкой запись и текст диалога будут переданы в Groq для обработки.');
+  const [notice, setNotice] = useState('Во время записи фрагменты аудио передаются в Groq для черновика. После остановки отправляются запись и текст диалога.');
   const [failedTurn, setFailedTurn] = useState<FailedTurn | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
 
@@ -120,7 +120,7 @@ export default function Home() {
   };
 
   const startRecording = async (fromSpace = false) => {
-    if (pending || status !== 'ready' || messages.length >= maxHistoryMessages) {
+    if (pendingStart.current || pending || status !== 'ready' || messages.length >= maxHistoryMessages) {
       if (messages.length >= maxHistoryMessages) setNotice('История заполнена. Начните новый разговор.');
       return;
     }
@@ -152,6 +152,7 @@ export default function Home() {
         setDraft('');
         recorder.current = null; setStreamInput(null);
         setStatus('ready');
+        sessionToken.current += 1;
         setNotice('Запись прервалась. Попробуйте ещё раз.');
       };
       mediaRecorder.onstop = () => {
@@ -252,6 +253,6 @@ export default function Home() {
       {status === 'waiting' && <p className="waiting">{pending ? 'Buddy готовит ответ…' : 'Ждём ответ Buddy…'}</p>}
     </section>
     {status === 'ready' && !pending && <ReviewPanel messages={messages} review={review} update={setReview}/>}
-    <footer><button className={status === 'recording' ? 'recording' : ''} onClick={() => status === 'recording' ? stopRecording() : void startRecording()} disabled={status === 'waiting' || historyFull || !!pending}>{status === 'recording' ? 'Остановить и отправить' : 'Записать'}</button>{failedTurn?.retryable && <button onClick={() => void sendTurn(failedTurn.audio, failedTurn.history)} disabled={status === 'waiting'}>Повторить</button>}{failedTurn && !failedTurn.retryable && <button onClick={() => setFailedTurn(null)} disabled={status === 'waiting'}>Записать заново</button>}<span>{status === 'recording' ? 'Говорите по-английски.' : 'Зажмите пробел, чтобы говорить. Отпустите, чтобы остановить запись.'}</span>{notice && <small>{notice}</small>}</footer>
+    <footer><button className={status === 'recording' ? 'recording' : ''} onClick={() => status === 'recording' ? stopRecording() : void startRecording()} disabled={status === 'waiting' || historyFull || !!pending}>{status === 'recording' ? 'Остановить и отправить' : 'Записать'}</button>{failedTurn?.retryable && <button onClick={() => void sendTurn(failedTurn.audio, failedTurn.history)} disabled={status !== 'ready'}>Повторить</button>}{failedTurn && !failedTurn.retryable && <button onClick={() => setFailedTurn(null)} disabled={status === 'waiting'}>Записать заново</button>}<span>{status === 'recording' ? 'Говорите по-английски.' : 'Зажмите пробел, чтобы говорить. Отпустите, чтобы остановить запись.'}</span>{notice && <small>{notice}</small>}</footer>
   </main>;
 }
