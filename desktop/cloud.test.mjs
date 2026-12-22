@@ -10,7 +10,7 @@ test('private recording round trip, reuse and deletion', async t => {
   let saved;
   t.mock.method(globalThis,'fetch',async (url,options) => {
     const {pathname} = new URL(url);
-    if (pathname === '/auth/v1/verify') return Response.json({access_token:'test',user:{id:'user'}});
+    if (pathname === '/auth/v1/verify') return Response.json({access_token:'test',user:{id:'user',email:'user@example.org'}});
     assert.equal(options.headers.Authorization,'Bearer test');
     if (pathname === '/rest/v1/chats') {
       saved = options.method === 'DELETE' ? null : JSON.parse(options.body);
@@ -35,4 +35,23 @@ test('private recording round trip, reuse and deletion', async t => {
   await cloud.remove(saved);
   assert.equal(objects.size,0);
   assert.equal(saved,null);
+});
+
+test('verify the email link only with the configured Supabase project', async t => {
+  let calls = 0;
+  t.mock.method(globalThis,'fetch',async (endpoint,options) => {
+    calls++;
+    assert.equal(endpoint,'https://test.invalid/auth/v1/verify');
+    assert.deepEqual(JSON.parse(options.body),{token_hash:'example',type:'email'});
+    return Response.json({access_token:'test',user:{id:'user',email:'user@example.org'}});
+  });
+  const signIn = link => cloud.login('user@example.org',link);
+  const link = 'https://test.invalid/auth/v1/verify?token=example&type=magiclink&redirect_to=http://localhost:3000';
+  await assert.rejects(signIn(link.replace('test.invalid','other.invalid')));
+  await assert.rejects(signIn(link.replace('magiclink','recovery')));
+  assert.equal(calls,0);
+  await signIn(link);
+  await signIn(link.replace('magiclink','signup'));
+  assert.equal(calls,2);
+  await assert.rejects(cloud.login('other@example.org',link));
 });

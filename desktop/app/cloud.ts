@@ -28,7 +28,23 @@ async function request(path:string, method='GET', data?:unknown) {
 
 export const sendCode = (email:string) => request('/auth/v1/otp','POST',{email});
 export async function login(email:string,code:string) {
-  const result = await request('/auth/v1/verify','POST',{email,token:code,type:'email'});
+  const input = code.trim();
+  const address = email.trim().toLowerCase();
+  if (!address || !input) throw Error();
+  let payload;
+  if (/^\d+$/.test(input)) {
+    payload = {email:address,token:input,type:'email'};
+  } else {
+    // Never navigate to a pasted URL or forward its redirect target.
+    const link = new URL(input);
+    const hash = link.searchParams.get('token');
+    if (link.origin !== url || link.pathname !== '/auth/v1/verify' ||
+        link.username || link.password || !hash ||
+        !['magiclink','signup','email'].includes(link.searchParams.get('type') || '')) throw Error();
+    payload = {token_hash:hash,type:'email'};
+  }
+  const result = await request('/auth/v1/verify','POST',payload);
+  if (result.user?.email?.toLowerCase() !== address) throw Error();
   if (!result.access_token || !result.user?.id) throw Error();
   owner = result.user.id;
   token = result.access_token;

@@ -17,7 +17,7 @@ export function Account({settings,change,chat,open,locked}: {
     setBusy(true);
     setNotice('');
     try { await action(); }
-    catch { setNotice('Ошибка запроса. Проверьте подключение и срок действия кода или войдите снова.'); }
+    catch { setNotice('Ошибка запроса. Проверьте подключение и срок действия ссылки или войдите снова.'); }
     finally { setBusy(false); }
   }
   async function refresh() { setList(await historyList()); setSummary(await rates()); }
@@ -27,11 +27,13 @@ export function Account({settings,change,chat,open,locked}: {
     <fieldset disabled={busy || locked}>
       {!signed ? <div className="controls">
         <input type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)}/>
-        <button onClick={() => void run(async () => { await sendCode(email); setNotice('Проверьте почту.'); })}>Получить код</button>
-        <input placeholder="Код из письма" value={code} onChange={e => setCode(e.target.value)}/>
+        <button onClick={() => void run(async () => { await sendCode(email.trim()); setNotice('Откройте новое письмо. Скопируйте адрес ссылки Sign in или Confirm your email, не переходя по ней.'); })}>Получить письмо</button>
+        <input type="password" autoComplete="off" placeholder="Ссылка или код из письма" aria-label="Ссылка или код из письма" value={code} onChange={e => setCode(e.target.value)}/>
         <button onClick={() => void run(async () => {
-          await login(email,code);
-          setSigned(true); setCode('');
+          setCode('');
+          try { await login(email,code); }
+          catch { setNotice('Проверьте адрес почты и скопируйте неиспользованную ссылку из последнего письма.'); return; }
+          setSigned(true);
           const saved = await profile();
           if (saved) change(saved);
           await refresh();
