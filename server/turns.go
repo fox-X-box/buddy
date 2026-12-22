@@ -48,7 +48,8 @@ func newTurnHandler(ai TurnAI) http.Handler {
 			writeTurnError(w, turnError{"upstream_error", http.StatusBadGateway})
 			return
 		}
-		transcript, err := ai.Transcribe(r.Context(), audio)
+		var words []word
+		transcript, err := ai.Transcribe(context.WithValue(r.Context(), timingKey{}, &words), audio)
 		if err != nil {
 			writeTurnError(w, mapAIError(err))
 			return
@@ -60,6 +61,11 @@ func newTurnHandler(ai TurnAI) http.Handler {
 		}
 		if len(transcript) > maxTranscript {
 			writeTurnError(w, turnError{"invalid_transcript", http.StatusUnprocessableEntity})
+			return
+		}
+		if _, live := ai.(*Groq); live && r.Header.Get("X-Transcribe-Only") == "1" {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{"transcript": transcript, "words": words})
 			return
 		}
 		reply, err := ai.Reply(dialogueContext(r), history, transcript)

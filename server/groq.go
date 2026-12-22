@@ -112,6 +112,12 @@ func (g *Groq) Transcribe(ctx context.Context, audio []byte) (string, error) {
 	if err := writer.WriteField("response_format", "verbose_json"); err != nil {
 		return "", fmt.Errorf("write response format: %w", err)
 	}
+	timings, _ := ctx.Value(timingKey{}).(*[]word)
+	if timings != nil {
+		if err := writer.WriteField("timestamp_granularities[]", "word"); err != nil {
+			return "", err
+		}
+	}
 	if err := writer.Close(); err != nil {
 		return "", fmt.Errorf("close audio form: %w", err)
 	}
@@ -123,6 +129,7 @@ func (g *Groq) Transcribe(ctx context.Context, audio []byte) (string, error) {
 	defer cancel()
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	var response struct {
+		Words []word `json:"words"`
 		Text     *string `json:"text"`
 		Segments []struct {
 			NoSpeechProb *float64 `json:"no_speech_prob"`
@@ -131,6 +138,7 @@ func (g *Groq) Transcribe(ctx context.Context, audio []byte) (string, error) {
 	if err := g.doJSON(req, &response); err != nil {
 		return "", err
 	}
+	if timings != nil { *timings = response.Words }
 	if response.Text == nil {
 		return "", ErrGroqResponse
 	}
