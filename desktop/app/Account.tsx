@@ -1,0 +1,72 @@
+import { useState } from 'react';
+import { rates, type Rate, historyList, login, logout, profile, remove, restore, save, saveProfile, sendCode, type Chat, type Settings } from './cloud';
+import { criteria } from './review';
+import { silence } from './playback';
+
+export function Account({settings,change,chat,open,locked}: {
+  settings:Settings; change:(value:Settings)=>void; chat:Chat; open:(chat?:Chat)=>void; locked:boolean;
+}) {
+  const [email,setEmail] = useState('');
+  const [code,setCode] = useState('');
+  const [signed,setSigned] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const [notice,setNotice] = useState('');
+  const [summary,setSummary] = useState<Rate[]>([]);
+  const [list,setList] = useState<Awaited<ReturnType<typeof historyList>>>([]);
+  async function run(action:()=>Promise<void>) {
+    setBusy(true);
+    setNotice('');
+    try { await action(); }
+    catch { setNotice('Ошибка запроса. Проверьте подключение и срок действия кода или войдите снова.'); }
+    finally { setBusy(false); }
+  }
+  async function refresh() { setList(await historyList()); setSummary(await rates()); }
+  return <details open={!signed}>
+    <summary>{signed ? email : 'Вход по почте'}</summary>
+    {signed && <button onClick={() => { silence(); void logout().catch(() => {}); location.reload(); }}>Выйти</button>}
+    <fieldset disabled={busy || locked}>
+      {!signed ? <div className="controls">
+        <input type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)}/>
+        <button onClick={() => void run(async () => { await sendCode(email); setNotice('Проверьте почту.'); })}>Получить код</button>
+        <input placeholder="Код из письма" value={code} onChange={e => setCode(e.target.value)}/>
+        <button onClick={() => void run(async () => {
+          await login(email,code);
+          setSigned(true); setCode('');
+          const saved = await profile();
+          if (saved) change(saved);
+          await refresh();
+        })}>Войти</button>
+      </div> : <>
+
+        <p><label><input type="checkbox" checked={settings.memory} onChange={e =>
+          change({...settings,memory:e.target.checked})}/> Запоминать сообщённые мной факты</label></p>
+        {settings.facts.map((fact,i) => <div key={i}>
+          <input value={fact} onChange={e => change({...settings,facts:settings.facts.map((f,j) => i===j ? e.target.value : f)})}/>
+          <button onClick={() => change({...settings,facts:settings.facts.filter((_,j) => i!==j)})}>Удалить факт</button>
+        </div>)}
+        <button onClick={() => void run(async () => {await saveProfile(settings); setNotice('Настройки и факты сохранены.');})}>Сохранить настройки и факты</button>
+        <p>При сохранении разговора сервер сохранит в вашем аккаунте исходные аудиозаписи отправленных реплик, транскрипты, ответы Buddy и готовый разбор.</p>
+        <button disabled={!chat.messages.length} onClick={() => void run(async () => {
+          await saveProfile(settings); await save(chat); await refresh(); setNotice('Разговор сохранён.');
+        })}>Сохранить разговор</button>
+        <button onClick={() => void run(refresh)}>Обновить историю</button>
+        {list.map(item => <div className="controls" key={item.id}>
+          <button onClick={() => void run(async () => open(await restore(item)))}>{item.messages[0]?.text.slice(0,55)}</button>
+          <button onClick={() => void run(async () => {
+            if (!confirm('Удалить разговор и его записи?')) return;
+            await remove(item);
+            if (chat.id === item.id) open();
+            await refresh();
+          })}>Удалить</button>
+        </div>)}
+        {list.some(c => c.review) && <section><h3>Ошибки в сохранённых разборах</h3>
+          {summary.map(row => <details key={row.category}>
+            <summary>{criteria[row.category as keyof typeof criteria]} · {row.occurrences} · {row.frequency.toFixed(2)} на 100 слов</summary>
+            {row.examples.map((text,i) => <p key={i}>{text}</p>)}
+          </details>)}
+        </section>}
+      </>}
+    </fieldset>
+    {notice}
+  </details>;
+}

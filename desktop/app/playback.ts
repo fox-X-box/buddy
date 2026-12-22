@@ -1,3 +1,4 @@
+import { api } from './cloud';
 let stop = () => {};
 export function silence() { stop(); }
 
@@ -16,7 +17,7 @@ export async function play(source: string | Blob, mouth?: HTMLElement | null, in
   try {
     await context.resume();
     const response = typeof source === 'string'
-      ? await fetch('/v1/speech', {method: 'POST', body: source, signal: abort.signal})
+      ? await api('/v1/speech', {method: 'POST', body: source, signal: abort.signal})
       : new Response(source);
     if (!response.ok) throw Error('audio');
     const audio = context.createBufferSource();

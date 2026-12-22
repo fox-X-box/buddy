@@ -60,7 +60,7 @@ func newMuxWithAI(webDir string, ai TurnAI) http.Handler {
 	mux.HandleFunc("/healthz", handleHealth)
 	mux.Handle("/v1/turns", methodHandler(http.MethodPost, newTurnHandler(ai)))
 	mux.Handle("/", http.FileServerFS(os.DirFS(webDir)))
-	return mux
+	return hosted(mux)
 }
 
 func methodHandler(method string, next http.Handler) http.Handler {

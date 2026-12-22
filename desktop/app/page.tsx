@@ -1,5 +1,8 @@
 'use client';
 
+import { Account } from './Account';
+import { practice } from './practice';
+import { api, cloud, saveProfile, type Settings } from './cloud';
 import { useEffect, useRef, useState } from 'react';
 
 import { download, type Message } from './conversation';
@@ -23,6 +26,13 @@ type FailedTurn = { audio: Blob; history: Message[]; retryable: boolean };
 const maxHistoryMessages = 100;
 
 export default function Home() {
+  const [chatId,setChatId] = useState('');
+  useEffect(() => setChatId(crypto.randomUUID()), []);
+  const [memory,setMemory] = useState(false);
+  const [facts,setFacts] = useState<string[]>([]);
+  function change(settings:Settings) {
+    setMemory(settings.memory); setFacts(settings.facts); setPerson(settings.person); setLevel(settings.level);
+  }
   const [review,setReview] = useState<Review>();
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<Message | null>(null);
@@ -65,15 +75,24 @@ export default function Home() {
     setFailedTurn(null);
     setStatus('waiting');
     try {
-      const response = await fetch('/v1/answer', {
+      const response = await api('/v1/answer', {
         method: 'POST', headers: {'Content-Type':'application/json','X-Level':level,'X-Partner':partner.id},
-        body: JSON.stringify({history:history.map(({role,text}) => ({role,text})), text:turn.text})
+        body: JSON.stringify({history:history.map(({role,text}) => ({role,text})), text:turn.text,facts:memory ? facts : []})
       });
       if (!response.ok) throw Error();
       const reply: string = await response.json();
       setMessages([...history, turn, {role:'buddy',text:reply,author:partner.name,avatar:partner.avatar}]);
       setPending(null);
       setNotice('Реплика обработана.');
+      if (memory) {
+        try {
+          const found = await practice('facts',turn.text);
+          if (!Array.isArray(found) || found.some(f => typeof f !== 'string')) throw Error();
+          const updated = [...new Set([...facts,...found])].slice(0,50);
+          await saveProfile({person,level,memory,facts:updated});
+          setFacts(updated);
+        } catch { setNotice('Реплика обработана, но память не обновилась.'); }
+      }
     } catch { setNotice('Не удалось получить ответ. Повторите отправку.'); }
     finally { setStatus('ready'); }
   };
@@ -91,7 +110,7 @@ export default function Home() {
     form.append('history', JSON.stringify(history.map(({role,text}) => ({role,text}))));
     setStatus('waiting');
     try {
-      const response = await fetch('/v1/turns', { method: 'POST', headers: {'X-Transcribe-Only':'1'}, body: form });
+      const response = await api('/v1/turns', { method: 'POST', headers: {'X-Transcribe-Only':'1'}, body: form });
       if (!response.ok) {
         const retryableStatus = response.status === 408 || response.status === 425 || response.status === 429 || response.status >= 500;
         throw new Error(retryableStatus ? 'temporary turn failure' : 'unusable recording');
@@ -111,7 +130,7 @@ export default function Home() {
   };
 
   const startNewConversation = () => {
-    silence(); setPending(null);
+    silence(); setPending(null); setChatId(crypto.randomUUID());
     setReview(undefined);
     setTopic(-1);
     setMessages([]);
@@ -142,7 +161,7 @@ export default function Home() {
         parts.push(event.data);
         if (busy || mediaRecorder.state !== 'recording' || token !== sessionToken.current) return;
         busy = true;
-        void fetch('/v1/draft', {method:'POST', body:new Blob(parts)})
+        void api('/v1/draft', {method:'POST', body:new Blob(parts)})
           .then(r => r.ok ? r.json() : '').then(text => {
             if (token === sessionToken.current && mediaRecorder.state === 'recording' && text) setDraft(text);
           }).catch(() => {}).finally(() => { busy = false; }); };
@@ -227,6 +246,12 @@ export default function Home() {
         <option value="simple">Простая речь</option><option value="normal">Обычная речь</option><option value="advanced">Сложная речь</option>
       </select>
     </div>
+    {cloud && <Account settings={{person,level,memory,facts}} change={change}
+      locked={status !== 'ready' || !!pending} chat={{id:chatId,messages,review}}
+      open={item => {
+        startNewConversation();
+        if (item) { setChatId(item.id); setMessages(item.messages); setReview(item.review); }
+      }}/>}
     <Microphone device={device} select={setDevice} stream={streamInput} disabled={status !== 'ready'} />
     <section className="conversation" aria-live="polite">
       {messages.length === 0 ? <div className="empty">
@@ -252,7 +277,7 @@ export default function Home() {
       {pending && status === 'ready' && <button onClick={() => void answer(pending,messages)}>Повторить</button>}
       {status === 'waiting' && <p className="waiting">{pending ? 'Buddy готовит ответ…' : 'Ждём ответ Buddy…'}</p>}
     </section>
-    {status === 'ready' && !pending && <ReviewPanel messages={messages} review={review} update={setReview}/>}
+    {status === 'ready' && !pending && <ReviewPanel key={chatId} messages={messages} review={review} update={setReview}/>}
     <footer><button className={status === 'recording' ? 'recording' : ''} onClick={() => status === 'recording' ? stopRecording() : void startRecording()} disabled={status === 'waiting' || historyFull || !!pending}>{status === 'recording' ? 'Остановить и отправить' : 'Записать'}</button>{failedTurn?.retryable && <button onClick={() => void sendTurn(failedTurn.audio, failedTurn.history)} disabled={status !== 'ready'}>Повторить</button>}{failedTurn && !failedTurn.retryable && <button onClick={() => setFailedTurn(null)} disabled={status === 'waiting'}>Записать заново</button>}<span>{status === 'recording' ? 'Говорите по-английски.' : 'Зажмите пробел, чтобы говорить. Отпустите, чтобы остановить запись.'}</span>{notice && <small>{notice}</small>}</footer>
   </main>;
 }
