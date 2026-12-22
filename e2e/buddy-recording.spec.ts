@@ -146,7 +146,7 @@ test("[SD-001][SD-002][SD-005] sends one voice turn after Space keyup through Go
 
     await expect(
       page.getByText(
-        "Перед первой отправкой запись и текст диалога будут переданы в Groq для обработки.",
+        "Во время записи фрагменты аудио передаются в Groq для черновика. После остановки отправляются запись и текст диалога.",
       ),
     ).toBeVisible();
     await page.locator(".conversation").click();
