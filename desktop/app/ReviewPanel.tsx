@@ -1,5 +1,6 @@
+import { practice } from './practice';
 import { useState } from 'react';
-import { bounds, checked, criteria, practice, type Review, type Issue } from './review';
+import { bounds, checked, criteria, type Review, type Issue } from './review';
 import { play, silence } from './playback';
 import type { Message } from './conversation';
 

@@ -6,12 +6,6 @@ type Quote = {turn:number; quote:string; why:string};
 export type Issue = Quote & {category:Category; fix:string; word:string; index:number; exercise:string};
 export type Review = {good:Quote; errors:Issue[]; scores:Record<Category, (Quote & {score:number}) | null>};
 
-export async function practice(task:string, input:unknown) {
-  const r = await fetch('/v1/practice', {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({task,text:JSON.stringify(input)})});
-  if (!r.ok) throw Error();
-  return r.json();
-}
-
 export function checked(review:Review, lines:string[]) {
   const text = (s:string) => typeof s === 'string' && s.trim().length > 0;
   const valid = (q:Quote) => q && Number.isInteger(q.turn) && text(q.quote) && lines[q.turn]?.includes(q.quote) && text(q.why);
@@ -33,4 +27,15 @@ export function bounds(message:Message, issue:Issue): [number,number] | undefine
       words.some((item,i) => tokens(item.word).join(' ') !== source[i]) ||
       tokens(issue.word).join(' ') !== source[issue.index] || !(w.end > w.start && w.start >= 0)) return;
   return [w.start, w.end];
+}
+type Entry = {messages:{role:string; text:string}[]; review?:Review};
+export function statistics(chats:Entry[]) {
+  const reviewed = chats.filter(c => c.review);
+  const words = reviewed.flatMap(c => c.messages).reduce((total,m) =>
+    total+(m.role === 'user' ? m.text.match(/[a-z0-9]+(?:['’][a-z0-9]+)*/gi)?.length || 0 : 0),0);
+  return Object.entries(criteria).map(([key,title]) => {
+    const examples = reviewed.flatMap(c => c.review!.errors.filter(e => e.category === key)
+      .map(e => c.messages.filter(m => m.role === 'user')[e.turn].text));
+    return {title,examples,frequency:words ? 100*examples.length/words : 0};
+  });
 }
