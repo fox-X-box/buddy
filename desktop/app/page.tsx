@@ -2,13 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-type Message = { role: 'user' | 'buddy'; text: string };
+import { download, type Message } from './conversation';
+
+const questions = ['What made you smile today?', 'Where would you like to travel?', 'What do you enjoy cooking?'];
 type Status = 'ready' | 'recording' | 'waiting';
 type FailedTurn = { audio: Blob; history: Message[]; retryable: boolean };
 
 const maxHistoryMessages = 100;
 
 export default function Home() {
+  const [topic, setTopic] = useState(-1);
   const [messages, setMessages] = useState<Message[]>([]);
   const [status, setStatus] = useState<Status>('ready');
   const [notice, setNotice] = useState('Перед первой отправкой запись и текст диалога будут переданы в Groq для обработки.');
@@ -67,6 +70,7 @@ export default function Home() {
   };
 
   const startNewConversation = () => {
+    setTopic(-1);
     setMessages([]);
     setFailedTurn(null);
     setNotice('Новый разговор начат.');
@@ -154,10 +158,22 @@ export default function Home() {
         <img src="/brand/bear.webp" width="51" height="56" alt="" />
         <img src="/brand/buddy.svg" width="116" height="40" alt="" />
       </h1>
+      {messages.length > 0 && <button onClick={() => download(messages)}>Скачать .md</button>}
       {historyFull && <button onClick={startNewConversation}>Новый разговор</button>}
     </header>
     <section className="conversation" aria-live="polite">
-      {messages.length === 0 ? <p className="empty">Чтобы начать, скажите что-нибудь по-английски.</p> : messages.map((message, index) => <article className={`message ${message.role}`} key={`${message.role}-${index}`}><div className="label">{message.role === 'user' ? 'Вы' : 'Buddy'}</div><p lang="en">{message.text}</p></article>)}
+      {messages.length === 0 ? <div className="empty">
+        <p>Чтобы начать, скажите что-нибудь по-английски.</p>
+        {topic >= 0 && <p lang="en">{questions[topic]}</p>}
+        <button onClick={() => setTopic((topic + 1) % questions.length)}>{topic < 0 ? 'Предложить тему' : 'Другой вопрос'}</button>
+      </div> : messages.map((message, index) => <article className={`message ${message.role}`} key={`${message.role}-${index}`}><div className="label">{message.role === 'user' ? 'Вы' : 'Buddy'}</div><p lang="en">{message.text}</p>
+        <button onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(message.text);
+            setNotice('Скопировано.');
+          } catch { setNotice('Не удалось скопировать текст.'); }
+        }}>Копировать</button>
+      </article>)}
       {status === 'waiting' && <p className="waiting">Ждём ответ Buddy…</p>}
     </section>
     <footer><button className={status === 'recording' ? 'recording' : ''} onClick={() => status === 'recording' ? stopRecording() : void startRecording()} disabled={status === 'waiting' || historyFull}>{status === 'recording' ? 'Остановить и отправить' : 'Записать'}</button>{failedTurn?.retryable && <button onClick={() => void sendTurn(failedTurn.audio, failedTurn.history)} disabled={status === 'waiting'}>Повторить</button>}{failedTurn && !failedTurn.retryable && <button onClick={() => setFailedTurn(null)} disabled={status === 'waiting'}>Записать заново</button>}<span>{status === 'recording' ? 'Говорите по-английски.' : 'Зажмите пробел, чтобы говорить. Отпустите, чтобы остановить запись.'}</span>{notice && <small>{notice}</small>}</footer>
