@@ -8,6 +8,9 @@ import { Microphone } from './Microphone';
 
 import { play, silence } from './playback';
 
+import { ReviewPanel } from './ReviewPanel';
+import type { Review } from './review';
+
 const people = [
   {id: 'buddy', name: 'Buddy', avatar: '🐻', description: 'Друг для беседы'},
   {id: 'barista', name: 'Sam', avatar: '☕', description: 'Бариста принимает заказ'},
@@ -20,6 +23,7 @@ type FailedTurn = { audio: Blob; history: Message[]; retryable: boolean };
 const maxHistoryMessages = 100;
 
 export default function Home() {
+  const [review,setReview] = useState<Review>();
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<Message | null>(null);
   const [device, setDevice] = useState('');
@@ -81,6 +85,7 @@ export default function Home() {
       setNotice('Не удалось записать звук. Попробуйте ещё раз.');
       return;
     }
+    setReview(undefined);
     const form = new FormData();
     form.append('audio', audio, 'turn.webm');
     form.append('history', JSON.stringify(history.map(({role,text}) => ({role,text}))));
@@ -107,6 +112,7 @@ export default function Home() {
 
   const startNewConversation = () => {
     silence(); setPending(null);
+    setReview(undefined);
     setTopic(-1);
     setMessages([]);
     setFailedTurn(null);
@@ -245,6 +251,7 @@ export default function Home() {
       {pending && status === 'ready' && <button onClick={() => void answer(pending,messages)}>Повторить</button>}
       {status === 'waiting' && <p className="waiting">{pending ? 'Buddy готовит ответ…' : 'Ждём ответ Buddy…'}</p>}
     </section>
+    {status === 'ready' && !pending && <ReviewPanel messages={messages} review={review} update={setReview}/>}
     <footer><button className={status === 'recording' ? 'recording' : ''} onClick={() => status === 'recording' ? stopRecording() : void startRecording()} disabled={status === 'waiting' || historyFull || !!pending}>{status === 'recording' ? 'Остановить и отправить' : 'Записать'}</button>{failedTurn?.retryable && <button onClick={() => void sendTurn(failedTurn.audio, failedTurn.history)} disabled={status === 'waiting'}>Повторить</button>}{failedTurn && !failedTurn.retryable && <button onClick={() => setFailedTurn(null)} disabled={status === 'waiting'}>Записать заново</button>}<span>{status === 'recording' ? 'Говорите по-английски.' : 'Зажмите пробел, чтобы говорить. Отпустите, чтобы остановить запись.'}</span>{notice && <small>{notice}</small>}</footer>
   </main>;
 }
