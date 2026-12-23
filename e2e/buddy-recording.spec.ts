@@ -146,7 +146,7 @@ test("[SD-001][SD-002][SD-005] sends one voice turn after Space keyup through Go
 
     await expect(
       page.getByText(
-        "Перед первой отправкой запись и текст диалога будут переданы в Groq для обработки.",
+        "Во время записи фрагменты аудио передаются в Groq для черновика. После остановки отправляются запись и текст диалога.",
       ),
     ).toBeVisible();
     await page.locator(".conversation").click();
@@ -195,26 +195,29 @@ test("[SD-006] sends ordered history on the second voice turn", async () => {
     await page.locator(".conversation").click();
     const firstResponse = page.waitForResponse(
       (response) =>
-        response.url().endsWith("/v1/turns") && response.status() === 200,
+        response.url().endsWith("/v1/turns"),
     );
     await page.keyboard.down("Space");
     await expect(
       page.getByRole("button", { name: "Остановить и отправить" }),
     ).toBeVisible();
+    await page.waitForTimeout(150); // Capture real audio frames before releasing Space.
     await page.keyboard.up("Space");
-    await firstResponse;
+    expect((await firstResponse).status()).toBe(200);
     await expect(page.getByText("That sounds great!")).toBeVisible();
 
     const secondResponse = page.waitForResponse(
       (response) =>
-        response.url().endsWith("/v1/turns") && response.status() === 200,
+        response.url().endsWith("/v1/turns"),
     );
     await page.keyboard.down("Space");
     await expect(
       page.getByRole("button", { name: "Остановить и отправить" }),
     ).toBeVisible();
+    await page.waitForTimeout(150); // Capture real audio frames before releasing Space.
     await page.keyboard.up("Space");
     const secondResult = await secondResponse;
+    expect(secondResult.status()).toBe(200);
 
     expect(requests).toHaveLength(2);
     expect(await secondResult.headerValue("x-e2e-history")).toBe(
