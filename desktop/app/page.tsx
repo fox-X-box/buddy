@@ -267,7 +267,9 @@ export default function Home() {
         {message.audio && <button disabled={status !== 'ready'} onClick={() => void play(message.audio!).catch(() => setNotice('Запись недоступна.'))}>Прослушать</button>}
         <button onClick={async () => {
           try {
-            await navigator.clipboard.writeText(message.text);
+            const copy = (window as Window & { buddyCopy?: (text: string) => Promise<void> }).buddyCopy;
+            if (copy) await copy(message.text);
+            else await navigator.clipboard.writeText(message.text);
             setNotice('Скопировано.');
           } catch { setNotice('Не удалось скопировать текст.'); }
         }}>Копировать</button>
