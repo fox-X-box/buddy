@@ -7,7 +7,7 @@ import {
 } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createConnection } from "node:net";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -467,7 +467,7 @@ test("[SD-101][SD-102][SD-103][SD-104][SD-105][SD-106][SD-107][SD-207][SD-108][S
           document.body.append(field);
           field.focus();
         });
-        await page.keyboard.press("ControlOrMeta+v");
+        await client.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.paste());
         await expect(input).toHaveValue(text);
         await pause();
         await input.evaluate(el => el.remove());
@@ -556,21 +556,29 @@ test("[SD-101][SD-102][SD-103][SD-104][SD-105][SD-106][SD-107][SD-207][SD-108][S
     await messages.last().scrollIntoViewIfNeeded();
     await pause(2200);
 
-    const file = join(scratch, "conversation.md");
-    await client.evaluate(({ session }, path) => {
-      session.defaultSession.once("will-download", (_, item) => item.setSavePath(path));
-    }, file);
+    // Read the exact Blob attached to the download link before its URL expires.
+    await page.evaluate(() => {
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        const link = this;
+        (window as any).exported = fetch(link.href).then(async response =>
+          ({ name: link.download, text: await response.text() }));
+        HTMLAnchorElement.prototype.click = click;
+        click.call(this);
+      };
+    });
     await button("Скачать .md").click();
     const markdown = [order, simple, order, advanced, order, lesson]
       .map((text, i) => "**" + (i % 2 === 0 ? "Вы" : i === 5 ? "Emma" : "Sam") + ":** " + text).join("\n\n");
-    await expect.poll(() => readFile(file, "utf8").catch(() => "")).toBe(markdown);
+    const saved = await page.evaluate(() => (window as any).exported);
+    expect(saved).toEqual({ name: "conversation.md", text: markdown });
     if (demoSlowMo) {
       await page.evaluate(text => {
         const preview = document.createElement("pre");
         preview.style.cssText = "position:fixed;inset:10%;background:white;padding:22px;font:18px monospace;white-space:pre-wrap;border:2px solid #385847";
         preview.textContent = "conversation.md\n\n" + text;
         document.body.append(preview);
-      }, await readFile(file, "utf8"));
+      }, saved.text);
       await pause(3500);
       await page.locator("pre").evaluate(el => el.remove());
     }
